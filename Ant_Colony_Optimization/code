@@ -1,1 +1,112 @@
+import numpy as np
 
+waypoints = np.array([
+    [10, 10],
+    [20, 30],
+    [40, 30],
+    [50, 50],
+    [30, 60],
+    [10, 50],
+    [20, 20],
+    [50, 20]
+])
+num_nodes = len(waypoints)
+
+num_ants = 20
+num_iterations = 80
+alpha = 1.0
+beta = 3.0
+evaporation_rate = 0.4
+Q = 100
+
+dist_matrix = np.zeros((num_nodes, num_nodes))
+for i in range(num_nodes):
+    for j in range(num_nodes):
+        if i != j:
+            dist_matrix[i][j] = np.linalg.norm(waypoints[i] - waypoints[j])
+        else:
+            dist_matrix[i][j] = np.inf
+
+pheromones = np.ones((num_nodes, num_nodes))
+
+def calculate_turn_penalty(p1, p2, p3):
+    v1 = p2 - p1
+    v2 = p3 - p2
+    norm1 = np.linalg.norm(v1)
+    norm2 = np.linalg.norm(v2)
+    if norm1 == 0 or norm2 == 0:
+        return 0
+    cosine_angle = np.dot(v1, v2) / (norm1 * norm2)
+    angle = np.arccos(np.clip(cosine_angle, -1.0, 1.0))
+    return angle * 15
+
+best_path = None
+best_cost = np.inf
+
+np.random.seed(42)
+
+for iteration in range(num_iterations):
+    all_paths = []
+    all_costs = []
+    
+    for ant in range(num_ants):
+        visited = [np.random.randint(0, num_nodes)]
+        
+        while len(visited) < num_nodes:
+            current = visited[-1]
+            probabilities = []
+            
+            for next_node in range(num_nodes):
+                if next_node in visited:
+                    probabilities.append(0)
+                    continue
+                
+                base_dist = dist_matrix[current][next_node]
+                turn_penalty = 0
+                if len(visited) >= 2:
+                    turn_penalty = calculate_turn_penalty(
+                        waypoints[visited[-2]], 
+                        waypoints[current], 
+                        waypoints[next_node]
+                    )
+                
+                total_cost = base_dist + turn_penalty
+                eta = 1.0 / (total_cost + 1e-6)
+                
+                prob = (pheromones[current][next_node] ** alpha) * (eta ** beta)
+                probabilities.append(prob)
+            
+            prob_sum = sum(probabilities)
+            if prob_sum == 0:
+                unvisited = [n for n in range(num_nodes) if n not in visited]
+                next_node = np.random.choice(unvisited)
+            else:
+                probabilities = [p / prob_sum for p in probabilities]
+                next_node = np.random.choice(num_nodes, p=probabilities)
+                
+            visited.append(next_node)
+            
+        visited.append(visited[0])
+        all_paths.append(visited)
+        
+        cost = 0
+        for k in range(num_nodes):
+            i, j = visited[k], visited[k+1]
+            cost += dist_matrix[i][j]
+            if k < num_nodes - 1:
+                cost += calculate_turn_penalty(waypoints[visited[k-1]], waypoints[i], waypoints[j])
+        
+        all_costs.append(cost)
+        
+        if cost < best_cost:
+            best_cost = cost
+            best_path = visited
+
+    pheromones *= (1 - evaporation_rate)
+    for path, cost in zip(all_paths, all_costs):
+        for k in range(num_nodes):
+            pheromones[path[k]][path[k+1]] += Q / cost
+
+print(f"Optimized Total Flight Cost (Distance + Time Penalty): {best_cost:.2f}")
+print("Optimal Flight Sequence:")
+print(" -> ".join([f"Waypoint {node}" for node in best_path]))
