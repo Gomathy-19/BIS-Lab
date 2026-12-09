@@ -1,0 +1,77 @@
+import numpy as np
+import math
+
+rho = 1.225
+R = 40.0
+A = math.pi * (R ** 2)
+Cp = 0.48
+v = 10.0
+baseline_pitch = 5.0
+
+def wind_power(pitch_angle):
+    pitch_rad = math.radians(pitch_angle)
+    power_watts = 0.5 * rho * A * (v ** 3) * Cp * (math.cos(pitch_rad) ** 2)
+    return power_watts / 1000.0
+
+def fitness(pitch_angle):
+    return -wind_power(pitch_angle)
+
+def levy_flight(beta=1.5):
+    num = math.gamma(1 + beta) * math.sin(math.pi * beta / 2)
+    den = math.gamma((1 + beta) / 2) * beta * (2 ** ((beta - 1) / 2))
+    sigma = (num / den) ** (1 / beta)
+    u = np.random.normal(0, sigma)
+    v_step = np.random.normal(0, 1)
+    step = u / (abs(v_step) ** (1 / beta))
+    return step
+
+def cuckoo_search(n_nests=25, pa=0.25, max_iter=100, lb=0.0, ub=30.0):
+    np.random.seed(42)
+    nests = np.random.uniform(lb, ub, n_nests)
+    fit = np.array([fitness(x) for x in nests])
+    best_idx = np.argmin(fit)
+    x_best = nests[best_idx]
+    f_best = fit[best_idx]
+
+    for _ in range(max_iter):
+        for i in range(n_nests):
+            step = levy_flight()
+            new_nest = nests[i] + 0.1 * step * (nests[i] - x_best)
+            new_nest = np.clip(new_nest, lb, ub)
+            new_fit = fitness(new_nest)
+            if new_fit < fit[i]:
+                nests[i] = new_nest
+                fit[i] = new_fit
+
+        abandon = np.random.rand(n_nests) < pa
+        for i in range(n_nests):
+            if abandon[i]:
+                nests[i] = np.random.uniform(lb, ub)
+                fit[i] = fitness(nests[i])
+
+        current_best_idx = np.argmin(fit)
+        if fit[current_best_idx] < f_best:
+            f_best = fit[current_best_idx]
+            x_best = nests[current_best_idx]
+
+    return x_best, -f_best
+
+optimized_pitch, optimized_power = cuckoo_search()
+baseline_power = wind_power(baseline_pitch)
+power_improvement = ((optimized_power - baseline_power) / baseline_power) * 100.0
+
+print("Wind turbine optimization results")
+print(f"Wind speed : {int(v)} m/s")
+print(f"Baseline Pitch Angle: {baseline_pitch:.2f} degrees")
+print(f"Optimized Pitch Angle : {optimized_pitch:.4f} degrees")
+print(f"Baseline Power : {baseline_power:.2f} kW")
+print(f"Optimized Power : {optimized_power:.2f} kW")
+print(f"Power Improvement : {power_improvement:.2f}%")
+print("\nFinal Result Table:")
+print(f"{'Parameter':<25}{'Value'}")
+print(f"{'Wind Speed':<25}{v:.4f}")
+print(f"{'Baseline Pitch':<25}{baseline_pitch:.4f}")
+print(f"{'Optimized Pitch':<25}{optimized_pitch:.4f}")
+print(f"{'Baseline Power':<25}{baseline_power:.6f}")
+print(f"{'Optimized Power':<25}{optimized_power:.6f}")
+print(f"{'Power Improvement':<25}{power_improvement:.6f}")
