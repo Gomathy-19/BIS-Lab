@@ -1,0 +1,72 @@
+import numpy as np
+from concurrent.futures import ThreadPoolExecutor
+
+def rastrigin(x):
+    A = 10
+    return A * len(x) + np.sum(x**2 - A * np.cos(2 * np.pi * x))
+
+def get_neighbors(grid, r, c, rows, cols):
+    neighbors = []
+    for dr in [-1, 0, 1]:
+        for dc in [-1, 0, 1]:
+            if dr == 0 and dc == 0:
+                continue
+            nr = (r + dr) % rows
+            nc = (c + dc) % cols
+            neighbors.append((nr, nc))
+    return neighbors
+
+def parallel_cellular_algorithm(rows=10, cols=10, dim=5, bounds=(-5.12, 5.12), max_iter=150, mutation_rate=0.2, mutation_scale=0.3):
+    np.random.seed(42)
+    low, high = bounds
+    grid = np.random.uniform(low, high, size=(rows, cols, dim))
+    fitness_grid = np.zeros((rows, cols))
+
+    def eval_cell(pos):
+        r, c = pos
+        return r, c, rastrigin(grid[r, c])
+
+    coords = [(r, c) for r in range(rows) for c in range(cols)]
+    with ThreadPoolExecutor() as executor:
+        for r, c, fit in executor.map(eval_cell, coords):
+            fitness_grid[r, c] = fit
+
+    for _ in range(max_iter):
+        next_grid = np.copy(grid)
+        next_fitness = np.copy(fitness_grid)
+
+        def update_cell(pos):
+            r, c = pos
+            neighbors = get_neighbors(grid, r, c, rows, cols)
+            best_neighbor = min(neighbors, key=lambda n: fitness_grid[n[0], n[1]])
+            parent1 = grid[r, c]
+            parent2 = grid[best_neighbor[0], best_neighbor[1]]
+
+            alpha = np.random.rand(dim)
+            offspring = alpha * parent1 + (1 - alpha) * parent2
+
+            mutation_mask = np.random.rand(dim) < mutation_rate
+            offspring += mutation_mask * np.random.normal(0, mutation_scale, size=dim)
+            offspring = np.clip(offspring, low, high)
+
+            offspring_fit = rastrigin(offspring)
+            if offspring_fit < fitness_grid[r, c]:
+                return r, c, offspring, offspring_fit
+            return r, c, parent1, fitness_grid[r, c]
+
+        with ThreadPoolExecutor() as executor:
+            for r, c, new_sol, new_fit in executor.map(update_cell, coords):
+                next_grid[r, c] = new_sol
+                next_fitness[r, c] = new_fit
+
+        grid = next_grid
+        fitness_grid = next_fitness
+
+    best_idx = np.unravel_index(np.argmin(fitness_grid), fitness_grid.shape)
+    best_solution = grid[best_idx]
+    best_fitness = fitness_grid[best_idx]
+    return best_solution, best_fitness
+
+best_sol, best_fit = parallel_cellular_algorithm()
+formatted_sol = ", ".join(f"{val:.5e}" for val in best_sol)
+print(f"Best Solution : [{formatted_sol}]\nBest Fitness: {best_fit:.6e}")
